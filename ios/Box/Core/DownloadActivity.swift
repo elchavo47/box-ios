@@ -45,17 +45,18 @@ final class DownloadActivityController {
         var failed = 0
         var partial = 0.0
         for id in batch {
-            guard let item = items[id] else { done += 1; continue }
+            guard let item = items[id] else { continue }   // kaldırılmış (iptal) -> sayma
             switch item.state {
             case .done: done += 1
-            case .failed: done += 1; failed += 1
+            case .failed: failed += 1                        // başarısız ayrı sayılır, "bitti" değil
             case .downloading(let p): partial += p
             case .processing: partial += 0.95
             case .preparing: break
             }
         }
         let total = max(batch.count, 1)
-        let progress = finished ? 1 : min(1, (Double(done) + partial) / Double(total))
+        // İlerleme = tamamlanan (başarılı + başarısız) + süren kısmi, toplam üzerinden.
+        let progress = finished ? 1 : min(1, (Double(done + failed) + partial) / Double(total))
         let current = active.first { if case .downloading = $0.state { return true } else { return false } } ?? active.first
         return .init(
             done: done,

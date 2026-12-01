@@ -734,10 +734,14 @@ final class PlayerManager: ObservableObject {
             updateNowPlaying()
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                // Arka planda sonraki şarkı çözülürken iOS uygulamayı askıya almasın:
-                // aksi halde ses boşlukta kesilip "durdu sonra aniden devam etti" oluyordu.
-                let bgTask = UIApplication.shared.beginBackgroundTask(withName: "box.load-next")
-                defer { if bgTask != .invalid { UIApplication.shared.endBackgroundTask(bgTask) } }
+                // Arka planda sonraki şarkı çözülürken iOS uygulamayı hemen askıya almasın.
+                // Süre dolarsa expiration handler görevi TEMİZ bitirir; yoksa iOS uygulamayı
+                // 0x8BADF00D ("Failed to terminate gracefully") ile öldürüyordu.
+                var bgTask: UIBackgroundTaskIdentifier = .invalid
+                bgTask = UIApplication.shared.beginBackgroundTask(withName: "box.load-next") {
+                    if bgTask != .invalid { UIApplication.shared.endBackgroundTask(bgTask); bgTask = .invalid }
+                }
+                defer { if bgTask != .invalid { UIApplication.shared.endBackgroundTask(bgTask); bgTask = .invalid } }
                 do {
                     guard let live = self.liveRemote else { throw APIError(message: L("Akış ayarlı değil."), status: 0) }
                     let url = try await live(remote)
