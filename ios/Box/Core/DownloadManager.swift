@@ -286,16 +286,27 @@ final class DownloadManager: ObservableObject {
         guard let library else { try? FileManager.default.removeItem(at: tempFile); return }
         let id = result.id
         let folder = library.documents.appendingPathComponent(AppConfig.downloadsFolderName, isDirectory: true)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let destination = FileService.uniqueURL(for: FileService.sanitize(result.title) + ".m4a", in: folder)
-        let tagged = await Self.writeMetadata(source: tempFile, destination: destination, title: result.title, artist: result.channel, artwork: artwork)
-        do {
-            if !tagged {
-                try FileManager.default.moveItem(at: tempFile, to: destination)
-            } else {
+        let title = result.title
+        let artist = result.channel
+        // Klasör tarama, etiketleme ve taşıma ana iş parçacığını kasıyordu (indirmeler hızlanınca sık tetikleniyor):
+        // bu ağır dosya işlerini arka plana al, arayüz akıcı kalsın.
+        let destination: URL? = await Task.detached(priority: .utility) {
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let dest = FileService.uniqueURL(for: FileService.sanitize(title) + ".m4a", in: folder)
+            let tagged = await DownloadManager.writeMetadata(source: tempFile, destination: dest, title: title, artist: artist, artwork: artwork)
+            do {
+                if !tagged {
+                    try FileManager.default.moveItem(at: tempFile, to: dest)
+                } else {
+                    try? FileManager.default.removeItem(at: tempFile)
+                }
+                return dest
+            } catch {
                 try? FileManager.default.removeItem(at: tempFile)
+                return nil
             }
-        } catch {
+        }.value
+        guard let destination else {
             retryable[id] = true
             update(id, .failed(L("İndirme başarısız oldu.")))
             return

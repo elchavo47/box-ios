@@ -734,6 +734,10 @@ final class PlayerManager: ObservableObject {
             updateNowPlaying()
             Task { @MainActor [weak self] in
                 guard let self else { return }
+                // Arka planda sonraki şarkı çözülürken iOS uygulamayı askıya almasın:
+                // aksi halde ses boşlukta kesilip "durdu sonra aniden devam etti" oluyordu.
+                let bgTask = UIApplication.shared.beginBackgroundTask(withName: "box.load-next")
+                defer { if bgTask != .invalid { UIApplication.shared.endBackgroundTask(bgTask) } }
                 do {
                     guard let live = self.liveRemote else { throw APIError(message: L("Akış ayarlı değil."), status: 0) }
                     let url = try await live(remote)
