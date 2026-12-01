@@ -39,6 +39,8 @@ struct MiniPlayerBar: View {
                                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                                     .font(.system(size: 24, weight: .semibold))
                                     .foregroundColor(.white)
+                                    .smoothSymbol()
+                                    .animation(.easeInOut(duration: 0.18), value: player.isPlaying)
                             }
                         }
                         .frame(width: 44, height: 44)
@@ -424,6 +426,8 @@ struct FullPlayerView: View {
                             .font(.system(size: 30, weight: .bold))
                             .foregroundColor(.black)
                             .offset(x: player.isPlaying ? 0 : 2)
+                            .smoothSymbol()
+                            .animation(.easeInOut(duration: 0.18), value: player.isPlaying)
                     }
                 }
             }

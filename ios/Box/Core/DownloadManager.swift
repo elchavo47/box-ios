@@ -67,9 +67,9 @@ final class DownloadManager: ObservableObject {
 
     private var pending: [SearchResult] = []
     private var running = 0
-    /// Her şarkının sunucuda hazırlanması birkaç saniye sürer; birden çok şarkıyı aynı anda hazırlatmak toplu indirmeyi hızlandırır.
-    /// Şarkı çalarken sayı düşük tutulur, böylece çalma isteği sunucuda sıra beklemez.
-    private var maxConcurrent: Int { min(isPlaybackActive() ? 2 : 4, adaptiveCap) }
+    /// Şarkılar tek tek indirilir: bant genişliği bölünmez, her şarkı tam hızda ve çabuk biter.
+    /// (Eskiden 4 paralel indiriliyordu; her biri yavaş bittiği için "yavaş" hissediliyordu.)
+    private var maxConcurrent: Int { 1 }
     /// Sunucu yoğunluğunda hatalar artarsa eşzamanlı indirme sayısı düşer, işler yoluna girince tekrar yükselir.
     private var adaptiveCap = 4
     private var okStreak = 0

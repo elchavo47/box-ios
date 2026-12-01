@@ -77,6 +77,10 @@ struct BoxApp: App {
                         let net = NetworkMonitor.shared
                         if net.isOnline, !net.isExpensive { stream.prefetch(result) }
                     }
+                    player.warmRemote = { [weak stream] result in
+                        // Yalnızca VDS'de ısıt (indirme yok); ileri atlamalar anında açılsın.
+                        stream?.prepareLink(result)
+                    }
                     player.videoURLFor = { [weak stream] id in
                         guard let stream else { throw APIError(message: L("Hazır değil."), status: 0) }
                         return try await stream.videoURL(id)

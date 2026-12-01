@@ -69,6 +69,8 @@ final class PlayerManager: ObservableObject {
     /// Anında çalma bağlantısı (parça parça iner).
     var liveRemote: ((SearchResult) async throws -> URL)?
     var prefetchRemote: ((SearchResult) -> Void)?
+    /// Yalnızca VDS'de ısıtır (bağlantı hazırlar), dosyayı indirmez. İleri atlamalar için.
+    var warmRemote: ((SearchResult) -> Void)?
     var videoURLFor: ((String) async throws -> URL)?
     /// Yerel (indirilmiş) şarkının YouTube kimliği; videosu varsa izlenebilir.
     var videoIDFor: ((Track) -> String?)?
@@ -260,7 +262,12 @@ final class PlayerManager: ObservableObject {
         saveState(force: true)
     }
 
+    /// Art arda açılamayan şarkılarda sıradakine akıcı geçerken artan sayaç.
+    /// Şarkı 3 sn'den fazla çalınca sıfırlanır; çok birikirse (sunucu tümden kapalı) durup uyarır.
+    private var autoSkipStreak = 0
+
     func togglePlayPause() {
+        Haptics.tap()
         if isPlaying { pause() } else { resume() }
     }
 
@@ -289,10 +296,12 @@ final class PlayerManager: ObservableObject {
     }
 
     func next() {
+        Haptics.tap()
         advance(userInitiated: true)
     }
 
     func previous() {
+        Haptics.tap()
         guard let currentIndex else { return }
 
         if clock.currentTime > 3 || currentIndex == 0 {
@@ -794,6 +803,14 @@ final class PlayerManager: ObservableObject {
         } catch {
             guard token == loadToken else { return }
             isBuffering = false
+            // Şarkı hiç açılamadı: tek bozuk şarkıda takılma, sıradakine akıcı geç.
+            // Art arda çok başarısızlıkta (ör. sunucu tümden kapalı) dur ve uyar.
+            if let index = currentIndex, queue.indices.contains(index + 1), autoSkipStreak < 3 {
+                autoSkipStreak += 1
+                advance(userInitiated: false)
+                return
+            }
+            autoSkipStreak = 0
             isPlaying = false
             errorMessage = (error as? LocalizedError)?.errorDescription ?? L("Şarkı açılamadı.")
             updateNowPlaying()
@@ -883,9 +900,15 @@ final class PlayerManager: ObservableObject {
         updateNowPlaying()
         saveState(force: true)
 
-        // Sıradaki internet şarkısını şimdiden hazırla.
-        if let index = currentIndex, queue.indices.contains(index + 1), let next = queue[index + 1].remote {
-            prefetchRemote?(next)
+        // Sıradaki internet şarkılarını şimdiden hazırla: ilki tam (bağlantı + Wi‑Fi'da indir),
+        // sonraki 2 şarkı yalnızca VDS'de ısıtılır (ileri atlayınca da anında açılsın).
+        if let index = currentIndex {
+            if queue.indices.contains(index + 1), let next = queue[index + 1].remote {
+                prefetchRemote?(next)
+            }
+            for offset in 2...3 where queue.indices.contains(index + offset) {
+                if let upcoming = queue[index + offset].remote { warmRemote?(upcoming) }
+            }
         }
         if !autoplay { isBuffering = false }
 
@@ -934,6 +957,7 @@ final class PlayerManager: ObservableObject {
                 if seconds.isFinite, abs(seconds - self.clock.currentTime) >= 0.2 {
                     self.clock.currentTime = seconds
                 }
+                if seconds > 3, self.autoSkipStreak != 0 { self.autoSkipStreak = 0 }
                 if let itemDuration = self.player.currentItem?.duration.seconds,
                    itemDuration.isFinite, itemDuration > 0,
                    abs(itemDuration - self.clock.duration) > 0.5 {

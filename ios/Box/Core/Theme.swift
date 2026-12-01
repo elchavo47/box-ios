@@ -183,3 +183,14 @@ enum Haptics {
     static func soft() { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
     static func success() { UINotificationFeedbackGenerator().notificationOccurred(.success) }
 }
+
+extension View {
+    /// SF Symbol değişimlerinde yumuşak geçiş: iOS 17+ morph efekti, öncesinde cross‑fade.
+    @ViewBuilder func smoothSymbol() -> some View {
+        if #available(iOS 17, *) {
+            self.contentTransition(.symbolEffect(.replace))
+        } else {
+            self.contentTransition(.opacity)
+        }
+    }
+}

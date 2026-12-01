@@ -355,7 +355,7 @@ struct FeedSection: Decodable, Identifiable, Hashable {
     let id: String
     let title: String
     let subtitle: String?
-    let items: [SearchResult]
+    var items: [SearchResult]
 }
 
 struct FeedGenre: Decodable, Identifiable, Hashable {

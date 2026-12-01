@@ -71,7 +71,10 @@ final class FeedStore: ObservableObject {
 
     func load(token: String?, seeds: [String], force: Bool = false) async {
         guard let token else { return }
-        if !force, let loadedAt, Date().timeIntervalSince(loadedAt) < 1800, loadedSeeds == seeds, !sections.isEmpty { return }
+        if !force, let loadedAt, Date().timeIntervalSince(loadedAt) < 1800, loadedSeeds == seeds, !sections.isEmpty {
+            shuffleMix()   // önbellekten dönse bile "Sana özel karışık" her açılışta farklı sırada görünsün
+            return
+        }
         guard !isLoading else { return }
         isLoading = true
         defer { isLoading = false }
@@ -84,8 +87,16 @@ final class FeedStore: ObservableObject {
             loadedAt = Date()
             loadedSeeds = seeds
             errorMessage = nil
+            shuffleMix()
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription
+        }
+    }
+
+    /// "Sana özel karışık" (mix) bölümünü karıştırır; aynı şarkılar her açılışta farklı sırada gelir.
+    private func shuffleMix() {
+        if let i = sections.firstIndex(where: { $0.id == "mix" }) {
+            sections[i].items.shuffle()
         }
     }
 

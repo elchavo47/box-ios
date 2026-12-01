@@ -769,7 +769,7 @@ private struct ProfileView: View {
 
     @ViewBuilder
     private var premiumCard: some View {
-        Button { showPremium = true } label: {
+        Button { Haptics.tap(); showPremium = true } label: {
             if user.premium {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack(spacing: 12) {
@@ -805,7 +805,6 @@ private struct ProfileView: View {
                     RoundedRectangle(cornerRadius: 24, style: .continuous)
                         .strokeBorder(LinearGradient(colors: [Color.accent.opacity(0.75), Color.accent.opacity(0.08), Color(red: 0.25, green: 0.7, blue: 1).opacity(0.5)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.2)
                 )
-                .modifier(Shimmer())
                 .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
             } else {
                 HStack(spacing: 14) {
@@ -829,7 +828,6 @@ private struct ProfileView: View {
                 .background(
                     LinearGradient(colors: [Color.accent, Color(red: 0.45, green: 0.95, blue: 0.85), Color.accentMid], startPoint: .topLeading, endPoint: .bottomTrailing)
                 )
-                .modifier(Shimmer())
                 .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                 .shadow(color: Color.accent.opacity(0.35), radius: 18, y: 8)
             }
