@@ -170,6 +170,13 @@ actor ArtworkCache {
         return downscale(squareCrop(trimmed), maxSide: 900)
     }
 
+    /// Dosyaya gömülecek kapak için hafif sürüm: 600 px yeterli (kilit ekranı/çalar için),
+    /// böylece her indirmede çizim + JPEG kodlama ana iş parçacığını daha az yorar.
+    nonisolated static func prepareEmbed(_ image: UIImage) -> UIImage {
+        let trimmed = trimLetterbox(image)
+        return downscale(squareCrop(trimmed), maxSide: 600)
+    }
+
     /// YouTube küçük resimlerindeki üst/alt (ve yan) siyah bantları bulup kırpar.
     nonisolated static func trimLetterbox(_ image: UIImage) -> UIImage {
         guard let cg = image.cgImage else { return image }

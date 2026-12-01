@@ -248,8 +248,9 @@ final class DownloadManager: ObservableObject {
             return false
         }
 
-        // Kapak, indirme sürerken paralel hazırlansın (sıra beklemesin).
-        let artworkTask = Task { await Self.fetchArtwork(result) }
+        // Kapak, indirme sürerken paralel hazırlansın (sıra beklemesin) — ama arayüzün
+        // altında, düşük öncelikte: görsel küçültme/kodlama kullanıcı dokunuşlarını kasmasın.
+        let artworkTask = Task(priority: .utility) { await Self.fetchArtwork(result) }
 
         do {
             let link: DownloadLinkResponse = try await APIClient.shared.send(
@@ -280,10 +281,15 @@ final class DownloadManager: ObservableObject {
             }
             update(id, .processing)
             // Etiket yazma ve kitaplığa ekleme ayrı ilerler: indirme hattı (slot) hemen boşalır, sıradaki şarkı beklemeden başlar.
+            // Ama post-işlemeler (AVAssetExportSession etiketleme + kapak) TEK SIRADA yürür: indirmeler hızlanınca
+            // birden fazla ağır export aynı anda çalışıp CPU'yu doldurmasın (kullanıcı dokununca kasma bundandı).
             finishing += 1
-            Task { [weak self] in
+            let previous = postTail
+            postTail = Task { @MainActor [weak self] in
+                _ = await previous?.value
                 guard let self else { return }
-                await self.finish(result, tempFile: tempFile, artwork: await artworkTask.value)
+                let art = await artworkTask.value
+                await self.finish(result, tempFile: tempFile, artwork: art)
                 self.finishing -= 1
                 if self.pending.isEmpty && self.running <= 1 && self.finishing == 0 { Haptics.success() }
             }
@@ -303,6 +309,9 @@ final class DownloadManager: ObservableObject {
     }
 
     private var finishing = 0
+    /// Post-işlemeleri (etiketleme/kapak) tek tek zincirler: her yeni iş bir öncekini bekler,
+    /// böylece aynı anda yalnızca bir ağır export çalışır ve arayüz akıcı kalır.
+    private var postTail: Task<Void, Never>?
 
     /// İnen dosyaya başlık/sanatçı/kapak yazar, indirilenler klasörüne taşır ve kitaplığa ekler.
     private func finish(_ result: SearchResult, tempFile: URL, artwork: Data?) async {
@@ -349,7 +358,7 @@ final class DownloadManager: ObservableObject {
             guard let (data, response) = try? await URLSession.shared.data(from: url),
                   (response as? HTTPURLResponse)?.statusCode == 200,
                   let image = UIImage(data: data), image.size.width > 200 else { continue }
-            return ArtworkCache.prepare(image).jpegData(compressionQuality: 0.88)
+            return ArtworkCache.prepareEmbed(image).jpegData(compressionQuality: 0.85)
         }
         return nil
     }
