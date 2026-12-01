@@ -187,27 +187,44 @@ final class DownloadManager: ObservableObject {
 
     /// Başarısız olursa bekleyip yeniden dener (ağ kopması, yoğunluk, sunucu hatası).
     private func run(_ result: SearchResult) async {
-        let delays: [UInt64] = [3, 10, 25, 60]
-        for attempt in 0...delays.count {
-            if await attemptDownload(result) {
-                okStreak += 1
-                if okStreak >= 4, adaptiveCap < 4 { adaptiveCap += 1; okStreak = 0 }
-                return
+        let id = result.id
+        if await attemptDownload(result) {
+            deferCount[id] = nil
+            okStreak += 1
+            if okStreak >= 4, adaptiveCap < 4 { adaptiveCap += 1; okStreak = 0 }
+            return
+        }
+        okStreak = 0
+        // ÖNEMLİ: tek bir takılan/başarısız şarkı tüm kuyruğu DONDURMASIN.
+        // Slotu hemen bırak; şarkıyı yeniden dene ama diğerlerini bekletme.
+
+        // Hız sınırı (429 / Retry-After): slotu bırak, beklemeyi engellemeden sonra yeniden kuyruğa al.
+        if let seconds = retryAfter[id], seconds > 0 {
+            retryAfter[id] = nil
+            let wait = UInt64(min(max(seconds, 10), 90))
+            update(id, .preparing)
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: wait * 1_000_000_000)
+                guard let self else { return }
+                self.pending.append(result)
+                self.pump()
             }
-            okStreak = 0
-            if retryable[result.id] == true { adaptiveCap = max(1, adaptiveCap - 1) }
-            guard attempt < delays.count, case .failed(let message)? = items[result.id]?.state,
-                  retryable[result.id] == true else { return }
-            update(result.id, .preparing)
-            let lower = message.lowercased()
-            var wait = lower.contains("çok fazla") || lower.contains("yoğun") ? max(delays[attempt], 30) : delays[attempt]
-            // Mesaj metni dile göre değişir; sunucunun Retry-After değeri her dilde geçerli.
-            if let seconds = retryAfter[result.id] { wait = UInt64(min(max(seconds, 15), 90)) }
-            retryAfter[result.id] = nil
-            try? await Task.sleep(nanoseconds: wait * 1_000_000_000)
+            return
+        }
+
+        // Geçici hata: şarkıyı kuyruğun SONUNA al (en çok 2 kez); diğerleri bu arada iner.
+        let tries = (deferCount[id] ?? 0) + 1
+        if retryable[id] == true, tries <= 2 {
+            deferCount[id] = tries
+            update(id, .preparing)
+            pending.append(result)
+        } else {
+            // Kalıcı hata (ya da 2 denemeye rağmen olmadı): .failed state zaten set edildi, bırak.
+            deferCount[id] = nil
         }
     }
 
+    private var deferCount: [String: Int] = [:]
     private var retryable: [String: Bool] = [:]
 
     /// Başarısız olanların hepsini yeniden kuyruğa al.
@@ -402,7 +419,7 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate {
         let configuration = URLSessionConfiguration.default
         // Veri akışı durursa indirme en çok bu kadar bekler; takılan indirme hızla kurtulup yeniden denenir.
         // (Eskiden 330 sn idi: bir indirme takılınca uygulama dakikalarca "durmuş" gibi kalıyordu.)
-        configuration.timeoutIntervalForRequest = 45
+        configuration.timeoutIntervalForRequest = 25
         configuration.timeoutIntervalForResource = 300
         configuration.waitsForConnectivity = true
 
