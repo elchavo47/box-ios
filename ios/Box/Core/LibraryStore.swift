@@ -234,11 +234,37 @@ final class LibraryStore: ObservableObject {
         metadataCache[path] = meta
         let tag = tagOverrides[path]
         let track = Track(relativePath: path, url: url, title: tag?.title ?? meta.title, artist: tag?.artist ?? meta.artist, album: tag?.album ?? meta.album, duration: meta.duration, addedAt: values.creationDate ?? modified, fileSize: size)
-        var updated = tracks.filter { $0.relativePath != path }
-        let insertAt = updated.firstIndex { $0.title.localizedCaseInsensitiveCompare(track.title) == .orderedDescending } ?? updated.count
-        updated.insert(track, at: insertAt)
-        tracks = updated
+        // Her dosyada tracks'i baştan kurup tüm listeyi yeniden çizdirmek (tracksChanged + re-render)
+        // hızlı/çoklu indirmede kasma yapıyordu: eklenenleri tamponla, kısa süre sonra TEK güncellemede uygula.
+        pendingAdds.removeAll { $0.relativePath == path }
+        pendingAdds.append(track)
+        scheduleAddFlush()
         scheduleMetadataSave()
+    }
+
+    private var pendingAdds: [Track] = []
+    private var addFlushTask: Task<Void, Never>?
+
+    private func scheduleAddFlush() {
+        addFlushTask?.cancel()
+        addFlushTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            guard let self, !Task.isCancelled else { return }
+            self.flushPendingAdds()
+        }
+    }
+
+    private func flushPendingAdds() {
+        guard !pendingAdds.isEmpty else { return }
+        let adds = pendingAdds
+        pendingAdds.removeAll()
+        var updated = tracks
+        for track in adds {
+            updated.removeAll { $0.relativePath == track.relativePath }
+            let insertAt = updated.firstIndex { $0.title.localizedCaseInsensitiveCompare(track.title) == .orderedDescending } ?? updated.count
+            updated.insert(track, at: insertAt)
+        }
+        tracks = updated
     }
 
     private var metadataSaveTask: Task<Void, Never>?

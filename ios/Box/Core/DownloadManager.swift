@@ -57,11 +57,17 @@ final class DownloadManager: ObservableObject {
     /// Wi‑Fi'da indir ayarı açıkken mobil veride bekleyen indirme var.
     @Published private(set) var waitingForWifi = false
     private var networkWatch: AnyCancellable?
+    private var foregroundWatch: AnyCancellable?
     weak var network: NetworkMonitor? {
         didSet {
             networkWatch = network?.$isExpensive.removeDuplicates().sink { [weak self] _ in
                 Task { @MainActor in self?.pump() }
             }
+            // Uygulama öne gelince bekleyen indirme varsa kuyruğu kendi kendine toparla
+            // (bir indirme takılıp kalsa bile tam kapatıp açmaya gerek kalmaz).
+            foregroundWatch = NotificationCenter.default
+                .publisher(for: UIApplication.didBecomeActiveNotification)
+                .sink { [weak self] _ in Task { @MainActor in self?.pump() } }
         }
     }
 
@@ -394,9 +400,11 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate {
         let downloader = FileDownloader(onProgress: onProgress)
 
         let configuration = URLSessionConfiguration.default
-        // Sunucu yt-dlp ile dosyayı hazırlarken bir süre veri gelmeyebilir.
-        configuration.timeoutIntervalForRequest = 330
-        configuration.timeoutIntervalForResource = 900
+        // Veri akışı durursa indirme en çok bu kadar bekler; takılan indirme hızla kurtulup yeniden denenir.
+        // (Eskiden 330 sn idi: bir indirme takılınca uygulama dakikalarca "durmuş" gibi kalıyordu.)
+        configuration.timeoutIntervalForRequest = 45
+        configuration.timeoutIntervalForResource = 300
+        configuration.waitsForConnectivity = true
 
         let session = URLSession(configuration: configuration, delegate: downloader, delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
@@ -420,7 +428,7 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate {
         let fraction = Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)
         let percent = Int(fraction * 100)
         let now = Date()
-        guard percent != lastPercent, percent >= 100 || now.timeIntervalSince(lastReport) >= 0.25 else { return }
+        guard percent != lastPercent, percent >= 100 || now.timeIntervalSince(lastReport) >= 0.4 else { return }
         lastPercent = percent
         lastReport = now
         onProgress(fraction)
