@@ -746,21 +746,14 @@ final class PlayerManager: ObservableObject {
                     guard let live = self.liveRemote else { throw APIError(message: L("Akış ayarlı değil."), status: 0) }
                     let url = try await live(remote)
                     guard token == self.loadToken else { return }
-                    // Uygulama şarkıyı kendisi indirir, ilk baytlar gelir gelmez oynatıcıya verir.
-                    let loader = ProgressiveAsset(remoteURL: url, kind: .audio)
-                    self.progressive = loader
-                    loader.onComplete = { [weak self] temp in
-                        self?.onStreamCached?(remote, temp)
-                    }
-                    loader.onError = { [weak self] message in
-                        guard let self else { return }
-                        self.lastStreamError = message
-                        // Hiç çalmaya başlayamadıysa dosyayı indirip çal.
-                        if token == self.loadToken, self.clock.currentTime < 1 {
-                            Task { await self.fallbackToFile(track: track, remote: remote, token: token, startAt: startAt, record: false) }
-                        }
-                    }
-                    self.startItem(track: track, item: AVPlayerItem(asset: loader.asset), autoplay: self.isPlaying, startAt: startAt, record: record, streaming: true)
+                    // Akışı AVPlayer'a DOĞRUDAN ver (native HTTP streaming). Özel resource loader
+                    // (ProgressiveAsset) AVPlayer'ın süreyi yanlış (2 kat) okumasına yol açıyordu;
+                    // native akış m4a'yı indirilmiş dosyadaki gibi doğru okur ama yine de akıtır
+                    // (dosyayı komple indirmez). Hata olursa startItem'daki .failed gözlemcisi
+                    // dosyayı indirip çalmaya düşer.
+                    self.progressive = nil
+                    let asset = AVURLAsset(url: url)
+                    self.startItem(track: track, item: AVPlayerItem(asset: asset), autoplay: self.isPlaying, startAt: startAt, record: record, streaming: true)
                 } catch {
                     guard token == self.loadToken else { return }
                     self.lastStreamError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
