@@ -744,7 +744,7 @@ final class PlayerManager: ObservableObject {
                 defer { if bgTask != .invalid { UIApplication.shared.endBackgroundTask(bgTask); bgTask = .invalid } }
                 do {
                     guard let live = self.liveRemote else { throw APIError(message: L("Akış ayarlı değil."), status: 0) }
-                    let url = try await live(remote)
+                    let url = try await self.withRateLimitRetry(token) { try await live(remote) }
                     guard token == self.loadToken else { return }
                     // Uygulama şarkıyı kendisi indirir, ilk baytlar gelir gelmez oynatıcıya verir.
                     let loader = ProgressiveAsset(remoteURL: url, kind: .audio)
@@ -801,11 +801,24 @@ final class PlayerManager: ObservableObject {
         }
     }
 
+    /// Hız sınırı (429) gelirse kullanıcıya hemen hata basmak yerine kısa bekleyip yeniden dener.
+    private func withRateLimitRetry(_ token: Int, _ op: () async throws -> URL) async throws -> URL {
+        var attempt = 0
+        while true {
+            do { return try await op() }
+            catch let error as APIError where error.status == 429 && attempt < 2 && token == loadToken {
+                attempt += 1
+                let base = error.retryAfter.map { min($0, 3) } ?? Double(attempt)
+                try? await Task.sleep(nanoseconds: UInt64(max(0.7, base) * 1_000_000_000))
+            }
+        }
+    }
+
     private func fallbackToFile(track: Track, remote: SearchResult, token: Int, startAt: Double, record: Bool) async {
         guard let resolve = resolveRemote else { return }
         isBuffering = true
         do {
-            let url = try await resolve(remote)
+            let url = try await withRateLimitRetry(token) { try await resolve(remote) }
             guard token == loadToken else { return }
             startItem(track: track, url: url, autoplay: isPlaying, startAt: startAt, record: record)
         } catch {

@@ -241,7 +241,7 @@ struct HomeView: View {
 
         if tasteReady {
             ForEach(feed.sections.filter { $0.id == "mix" }) { section in
-                feedSection(section)
+                mixSection(section)
             }
         } else {
             TastePreparingCard(searches: tasteSearches, listens: tasteListens) { router.tab = .search }
@@ -298,6 +298,47 @@ struct HomeView: View {
                 }
                 .padding(.horizontal, 16)
             }
+        }
+    }
+
+    /// "Sana özel karışık": tek sıra yerine İKİ sıralı kompakt grid — ekranda iki kat şarkı görünür.
+    private func mixSection(_ section: FeedSection) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHeader(title: section.title, subtitle: section.subtitle, action: {
+                player.play(library.playable(section.items), startAt: 0)
+            }, actionTitle: L("Dinle"))
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHGrid(rows: [GridItem(.fixed(56), spacing: 10), GridItem(.fixed(56), spacing: 10)], spacing: 12) {
+                    ForEach(Array(section.items.enumerated()), id: \.element.id) { index, item in
+                        Button {
+                            player.play(library.playable(section.items), startAt: index)
+                        } label: {
+                            HStack(spacing: 10) {
+                                ArtworkView(url: item.squareCoverURL ?? item.thumbnailURL, size: 48, cornerRadius: 6, fallback: item.thumbnailURL)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.title)
+                                        .font(.system(size: 14.5, weight: .semibold))
+                                        .foregroundColor(.white)
+                                        .lineLimit(1)
+                                    Text(item.channel)
+                                        .font(.system(size: 12.5))
+                                        .foregroundColor(.boxSecondaryText)
+                                        .lineLimit(1)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .padding(6)
+                            .frame(width: 248)
+                            .background(Color.boxSurface2)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PressableStyle(scale: 0.97))
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+            .frame(height: 124)
         }
     }
 

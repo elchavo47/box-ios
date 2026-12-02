@@ -186,6 +186,7 @@ struct FullPlayerView: View {
     @State private var showLyrics = false
     @State private var showNewPlaylist = false
     @State private var newPlaylistName = ""
+    @State private var dupPlaylist: Playlist?
     @EnvironmentObject private var settings: AppSettings
 
     var body: some View {
@@ -381,9 +382,13 @@ struct FullPlayerView: View {
                 if !library.playlists.isEmpty { Divider() }
                 ForEach(library.playlists) { playlist in
                     Button(playlist.name) {
-                        library.add([track], to: playlist.id)
-                        Haptics.success()
-                        router.show(L("{0} listesine eklendi", playlist.name), icon: "text.badge.plus", track: track)
+                        if library.playlistContains(track, playlist.id) {
+                            dupPlaylist = playlist
+                        } else {
+                            library.add([track], to: playlist.id)
+                            Haptics.success()
+                            router.show(L("{0} listesine eklendi", playlist.name), icon: "text.badge.plus", track: track)
+                        }
                     }
                 }
             } label: {
@@ -403,6 +408,19 @@ struct FullPlayerView: View {
                 router.show(L("{0} listesine eklendi", playlist.name), icon: "text.badge.plus", track: track)
             }
             Button(L("Vazgeç"), role: .cancel) {}
+        }
+        .alert(L("Zaten listede"), isPresented: Binding(get: { dupPlaylist != nil }, set: { if !$0 { dupPlaylist = nil } })) {
+            Button(L("Yine de ekle")) {
+                if let p = dupPlaylist {
+                    library.add([track], to: p.id, force: true)
+                    Haptics.success()
+                    router.show(L("{0} listesine eklendi", p.name), icon: "text.badge.plus", track: track)
+                }
+                dupPlaylist = nil
+            }
+            Button(L("Vazgeç"), role: .cancel) { dupPlaylist = nil }
+        } message: {
+            Text(L("Bu şarkı {0} listesinde zaten var.", dupPlaylist?.name ?? ""))
         }
     }
 

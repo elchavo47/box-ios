@@ -107,10 +107,7 @@ struct TrackRow: View {
     var extraMenu: AnyView? = nil
 
     @EnvironmentObject private var player: PlayerManager
-    @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var stream: StreamCache
-    @EnvironmentObject private var downloads: DownloadManager
-
     @EnvironmentObject private var network: NetworkMonitor
 
     private var isCurrent: Bool { player.current?.id == track.id }
@@ -121,16 +118,54 @@ struct TrackRow: View {
         return !stream.isCached(remote.id)
     }
 
+    var body: some View {
+        HStack(spacing: 14) {
+            if showArtwork {
+                ZStack {
+                    ArtworkView(url: track.url, size: 52, cornerRadius: 5, fallback: track.artworkFallback)
+                    if isCurrent {
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(Color.black.opacity(0.5))
+                            .frame(width: 52, height: 52)
+                        PlayingBars(animating: player.isPlaying)
+                    }
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(track.title)
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundColor(isCurrent ? .accent : .white)
+                    .lineLimit(1)
+
+                TrackStatusLine(track: track)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if showMenu {
+                TrackMenu(track: track, extra: extraMenu)
+            }
+        }
+        .opacity(unavailable ? 0.38 : 1)
+        .contentShape(Rectangle())
+    }
+}
+
+/// İndirme/önbellek durumuna bağlı alt satır (ikon + favori + alt yazı).
+/// Kendi görünümünde izlenir: indirme ilerledikçe TÜM satır değil yalnızca bu küçük kısım
+/// yeniden çizilir, böylece listede gezinirken kasma olmaz.
+private struct TrackStatusLine: View {
+    let track: Track
+    @EnvironmentObject private var downloads: DownloadManager
+    @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var stream: StreamCache
+
     private var downloadState: DownloadState? {
         track.remote.flatMap { downloads.state(for: $0.id) }
     }
 
-    private var downloadProgress: Double? {
-        switch downloadState {
-        case .downloading(let p): return p
-        case .preparing, .processing: return 0.02
-        default: return nil
-        }
+    private var isDownloadedLocal: Bool {
+        !track.isRemote && library.isDownloadedFile(track.relativePath)
     }
 
     private var subtitle: String {
@@ -138,10 +173,6 @@ struct TrackRow: View {
         if case .downloading(let p) = downloadState { return L("İndiriliyor • %{0}", Int(p * 100)) }
         if case .preparing = downloadState { return L("İndirme sırada…") }
         return track.displayArtist + (track.duration > 0 ? " • " + Formatters.time(track.duration) : "")
-    }
-
-    private var isDownloadedLocal: Bool {
-        !track.isRemote && library.isDownloadedFile(track.relativePath)
     }
 
     @ViewBuilder
@@ -166,46 +197,18 @@ struct TrackRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 14) {
-            if showArtwork {
-                ZStack {
-                    ArtworkView(url: track.url, size: 52, cornerRadius: 5, fallback: track.artworkFallback)
-                    if isCurrent {
-                        RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .fill(Color.black.opacity(0.5))
-                            .frame(width: 52, height: 52)
-                        PlayingBars(animating: player.isPlaying)
-                    }
-                }
+        HStack(spacing: 4) {
+            statusIcon
+            if library.isFavorite(track) {
+                Image(systemName: "heart.fill")
+                    .font(.system(size: 10))
+                    .foregroundColor(.accent)
             }
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(track.title)
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundColor(isCurrent ? .accent : .white)
-                    .lineLimit(1)
-
-                HStack(spacing: 4) {
-                    statusIcon
-                    if library.isFavorite(track) {
-                        Image(systemName: "heart.fill")
-                            .font(.system(size: 10))
-                            .foregroundColor(.accent)
-                    }
-                    Text(subtitle)
-                        .lineLimit(1)
-                }
-                .font(.system(size: 14))
-                .foregroundColor(.boxSecondaryText)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            if showMenu {
-                TrackMenu(track: track, extra: extraMenu)
-            }
+            Text(subtitle)
+                .lineLimit(1)
         }
-        .opacity(unavailable ? 0.38 : 1)
-        .contentShape(Rectangle())
+        .font(.system(size: 14))
+        .foregroundColor(.boxSecondaryText)
     }
 }
 
@@ -222,6 +225,7 @@ struct TrackMenu: View {
     @State private var showNewPlaylist = false
     @State private var showTagEditor = false
     @State private var newPlaylistName = ""
+    @State private var dupPlaylist: Playlist?
 
     var body: some View {
         Group {
@@ -242,6 +246,19 @@ struct TrackMenu: View {
                 router.show(L("{0} listesine eklendi", playlist.name), icon: "text.badge.plus", track: track)
             }
             Button(L("Vazgeç"), role: .cancel) { newPlaylistName = "" }
+        }
+        .alert(L("Zaten listede"), isPresented: Binding(get: { dupPlaylist != nil }, set: { if !$0 { dupPlaylist = nil } })) {
+            Button(L("Yine de ekle")) {
+                if let p = dupPlaylist {
+                    library.add([track], to: p.id, force: true)
+                    Haptics.success()
+                    router.show(L("{0} listesine eklendi", p.name), icon: "text.badge.plus", track: track)
+                }
+                dupPlaylist = nil
+            }
+            Button(L("Vazgeç"), role: .cancel) { dupPlaylist = nil }
+        } message: {
+            Text(L("Bu şarkı {0} listesinde zaten var.", dupPlaylist?.name ?? ""))
         }
     }
 
@@ -267,9 +284,13 @@ struct TrackMenu: View {
             if !library.playlists.isEmpty { Divider() }
             ForEach(library.playlists) { playlist in
                 Button(playlist.name) {
-                    library.add([track], to: playlist.id)
-                    Haptics.success()
-                    router.show(L("{0} listesine eklendi", playlist.name), icon: "text.badge.plus", track: track)
+                    if library.playlistContains(track, playlist.id) {
+                        dupPlaylist = playlist
+                    } else {
+                        library.add([track], to: playlist.id)
+                        Haptics.success()
+                        router.show(L("{0} listesine eklendi", playlist.name), icon: "text.badge.plus", track: track)
+                    }
                 }
             }
         } label: {

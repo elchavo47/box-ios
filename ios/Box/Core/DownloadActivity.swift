@@ -58,6 +58,14 @@ final class DownloadActivityController {
         // İlerleme = tamamlanan (başarılı + başarısız) + süren kısmi, toplam üzerinden.
         let progress = finished ? 1 : min(1, (Double(done + failed) + partial) / Double(total))
         let current = active.first { if case .downloading = $0.state { return true } else { return false } } ?? active.first
+        // Durum metni bilgilendirici olsun: kalan sayı, bitişte başarısızlar.
+        let remaining = max(1, total - done - failed)
+        let status: String
+        if finished {
+            status = failed > 0 ? L("{0} indirildi • {1} başarısız", done, failed) : L("İndirme tamamlandı")
+        } else {
+            status = L("{0} şarkı indiriliyor", remaining)
+        }
         return .init(
             done: done,
             total: total,
@@ -65,7 +73,7 @@ final class DownloadActivityController {
             progress: progress,
             finished: finished,
             failed: failed,
-            status: finished ? L("İndirme tamamlandı") : L("İndiriliyor")
+            status: status
         )
     }
 
