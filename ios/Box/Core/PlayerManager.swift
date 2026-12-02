@@ -755,7 +755,9 @@ final class PlayerManager: ObservableObject {
                     // (dosyayı komple indirmez). Hata olursa startItem'daki .failed gözlemcisi
                     // dosyayı indirip çalmaya düşer.
                     self.progressive = nil
-                    let asset = AVURLAsset(url: url)
+                    // Kesin süre/zamanlama: AVPlayer süreyi tahmin etmek yerine container'ı
+                    // tam okusun (akışta 2x süre tahminini kaynağında engellemeye çalışır).
+                    let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
                     self.startItem(track: track, item: AVPlayerItem(asset: asset), autoplay: self.isPlaying, startAt: startAt, record: record, streaming: true)
                 } catch {
                     guard token == self.loadToken else { return }
