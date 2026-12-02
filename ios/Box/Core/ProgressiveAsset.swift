@@ -191,7 +191,12 @@ final class ProgressiveAsset: NSObject, AVAssetResourceLoaderDelegate, URLSessio
     }
 
     private func processPending() {
-        guard contentLength > 0 || finished else { return }
+        // Range destekleyen sunucuda parça parça ver (anında başlasın).
+        // Range DESTEKLEMEYEN sunucuda (tam dosyayı tek 200 ile gönderen /get gibi) tüm dosya
+        // inene kadar AVPlayer'a cevap verme: yoksa AVPlayer moov'u okuyamadan süreyi tahmin edip
+        // ~2 katı sanıyor ve gerçek ses bittikten sonra sessizlik çalıyordu (indirilmiş dosyada
+        // bu olmuyor çünkü tam dosya baştan okunuyor). /get hızlı olduğu için bekleme ~0.5 sn.
+        guard (rangeSupported && contentLength > 0) || finished else { return }
         pending.removeAll { request in
             if request.isFinished || request.isCancelled { return true }
             if let info = request.contentInformationRequest {

@@ -871,6 +871,19 @@ final class PlayerManager: ObservableObject {
                 }
             }
             .store(in: &itemObservers)
+        // Süreyi metadata yerine GERÇEK ses dosyasından al: YouTube Music bazen yanlış
+        // (ör. 5:32) süre veriyor ama dosya 2:46; metadata'ya güvenince bitişten sonra
+        // sessizlik çalıyordu. AVPlayer dosyayı okuyunca doğru süreyi yaz.
+        item.publisher(for: \.duration)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] duration in
+                guard let self, token == self.loadToken else { return }
+                let seconds = duration.seconds
+                if seconds.isFinite, seconds > 1, abs(self.clock.duration - seconds) > 1 {
+                    self.clock.duration = seconds
+                }
+            }
+            .store(in: &itemObservers)
         player.publisher(for: \.timeControlStatus)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] status in
