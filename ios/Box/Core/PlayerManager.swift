@@ -118,6 +118,9 @@ final class PlayerManager: ObservableObject {
     private let player = AVPlayer()
     private var originalQueue: [Track] = []
     private var timeObserver: Any?
+    /// Şu anki parça canlı akışla mı çalıyor? Akışta AVPlayer süresi yanlış (2x) olabildiği için
+    /// süreyi metadata'dan alır ve bitişi metadata süresine göre belirleriz.
+    private var currentIsStreaming = false
     private var endObserver: NSObjectProtocol?
     private var isSeeking = false
     private var lastStateSave = Date.distantPast
@@ -844,6 +847,7 @@ final class PlayerManager: ObservableObject {
         }
 
         itemObservers.removeAll()
+        currentIsStreaming = streaming
         let token = loadToken
         item.publisher(for: \.status)
             .receive(on: DispatchQueue.main)
@@ -861,19 +865,6 @@ final class PlayerManager: ObservableObject {
                         self.isPlaying = false
                         self.errorMessage = L("Bu dosya çalınamıyor.")
                     }
-                }
-            }
-            .store(in: &itemObservers)
-        // Süreyi metadata yerine GERÇEK ses dosyasından al: YouTube Music bazen yanlış
-        // (ör. 5:32) süre veriyor ama dosya 2:46; metadata'ya güvenince bitişten sonra
-        // sessizlik çalıyordu. AVPlayer dosyayı okuyunca doğru süreyi yaz.
-        item.publisher(for: \.duration)
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] duration in
-                guard let self, token == self.loadToken else { return }
-                let seconds = duration.seconds
-                if seconds.isFinite, seconds > 1, abs(self.clock.duration - seconds) > 1 {
-                    self.clock.duration = seconds
                 }
             }
             .store(in: &itemObservers)
@@ -972,11 +963,20 @@ final class PlayerManager: ObservableObject {
                     self.clock.currentTime = seconds
                 }
                 if seconds > 3, self.autoSkipStreak != 0 { self.autoSkipStreak = 0 }
-                if let itemDuration = self.player.currentItem?.duration.seconds,
+                // Yerelde AVPlayer süresi güvenilir → senkronla. Akışta süre 2x olabildiği için
+                // metadata süresini KORU (üzerine yazma).
+                if (!self.currentIsStreaming || self.clock.duration < 1),
+                   let itemDuration = self.player.currentItem?.duration.seconds,
                    itemDuration.isFinite, itemDuration > 0,
                    abs(itemDuration - self.clock.duration) > 0.5 {
                     self.clock.duration = itemDuration
                     self.updateNowPlaying()
+                }
+                // Akışta AVPlayer'ın (2x olabilen) bitişine güvenme: gerçek ses metadata
+                // süresine ulaşınca sıradakine geç — bitişten sonraki sessizliği önler.
+                if self.currentIsStreaming, self.isPlaying, !self.isBuffering,
+                   self.clock.duration > 1, self.clock.currentTime >= self.clock.duration - 0.5 {
+                    self.advance(userInitiated: false)
                 }
                 if self.isPlaying { self.saveState() }
                 if self.videoMode { self.syncVideo() }
